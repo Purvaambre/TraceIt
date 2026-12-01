@@ -23,16 +23,6 @@ class _MainScreenState extends State<MainScreen> {
     _screens = [
       const HomeScreen(),
 
-      // Locate
-      const Center(
-        child: Text(
-          'Select a device to locate',
-          style: TextStyle(
-            fontSize: 16,
-          ),
-        ),
-      ),
-
       // YOUR ALERTS SCREEN
       const AlertsScreen(),
 
@@ -63,12 +53,6 @@ class _MainScreenState extends State<MainScreen> {
             icon: Icon(Icons.dashboard_outlined),
             selectedIcon: Icon(Icons.dashboard),
             label: 'Dashboard',
-          ),
-
-          NavigationDestination(
-            icon: Icon(Icons.location_on_outlined),
-            selectedIcon: Icon(Icons.location_on),
-            label: 'Locate',
           ),
 
           NavigationDestination(

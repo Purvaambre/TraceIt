@@ -255,6 +255,16 @@ class _HomeScreenState extends State<HomeScreen>
   // LOAD DEVICES
   // ============================================================
 
+  static const Set<String> _fakeBleIds = {
+    'CHARM_TEST',
+    'FAKE_CHARM_002',
+  };
+
+  bool _isFakeBleId(String? bleId) {
+    final normalized = bleId?.trim();
+    return normalized != null && _fakeBleIds.contains(normalized);
+  }
+
   Future<void> _loadDevices() async {
     try {
       final loadedDevices =
@@ -262,12 +272,14 @@ class _HomeScreenState extends State<HomeScreen>
 
       if (!mounted) return;
 
-      final disconnectedDevices =
+      final updatedDevices =
           loadedDevices.map((device) {
+        final isFakeCharm = _isFakeBleId(device.bleId);
+
         return DeviceModel(
           id: device.id,
           name: device.name,
-          connected: false,
+          connected: isFakeCharm,
           battery: device.battery,
           signal: device.signal,
           lastSeen: device.lastSeen,
@@ -280,7 +292,7 @@ class _HomeScreenState extends State<HomeScreen>
       }).toList();
 
       setState(() {
-        devices = disconnectedDevices;
+        devices = updatedDevices;
         isLoading = false;
       });
     } catch (e) {
@@ -304,32 +316,39 @@ class _HomeScreenState extends State<HomeScreen>
   // CONNECT TO SAVED SMARTFINDER
   // ============================================================
 
+  Future<void> _openDeviceOverview(DeviceModel device) async {
+    if (!mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeviceOverviewScreen(
+          device: device,
+          onDelete: () {
+            _deleteDevice(device.id);
+          },
+          onRename: (newName) {
+            _renameDevice(
+              device.id,
+              newName,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _connectToSavedDevice(
     DeviceModel device,
   ) async {
-    final bleId = device.bleId;
+    if (!mounted) return;
 
-    if (bleId == null || bleId.isEmpty) {
-      if (!mounted) return;
+    final bleId = device.bleId?.trim();
+    final isFakeCharm = _isFakeBleId(bleId);
 
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => DeviceOverviewScreen(
-            device: device,
-            onDelete: () {
-              _deleteDevice(device.id);
-            },
-            onRename: (newName) {
-              _renameDevice(
-                device.id,
-                newName,
-              );
-            },
-          ),
-        ),
-      );
-
+    // Fake charms and devices without a BLE ID don't require a BLE connection.
+    if (isFakeCharm || bleId == null || bleId.isEmpty) {
+      await _openDeviceOverview(device);
       return;
     }
 
@@ -372,143 +391,122 @@ class _HomeScreenState extends State<HomeScreen>
       },
     );
 
-    if (shouldConnect != true) {
-      return;
-    }
-
     if (!mounted) return;
 
-    // ==========================================================
-    // CONNECTING
-    // ==========================================================
+    DeviceModel targetDevice = device;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Connecting to SmartFinder...',
-        ),
-        duration: Duration(seconds: 2),
-      ),
-    );
+    if (shouldConnect == true) {
+      // ========================================================
+      // CONNECTING
+      // ========================================================
 
-    bool connected = false;
-
-    BluetoothDevice? bluetoothDevice;
-
-    try {
-      bluetoothDevice =
-          BluetoothDevice.fromId(bleId);
-
-      connected =
-          await _bleService.connectToDevice(
-        bluetoothDevice,
-      );
-
-      if (connected) {
-        _activeBluetoothDevice =
-            bluetoothDevice;
-
-        debugPrint(
-          'ACTIVE BLE DEVICE SAVED: ${bluetoothDevice.remoteId}',
-        );
-      }
-    } catch (e) {
-      debugPrint(
-        'Error connecting to saved SmartFinder: $e',
-      );
-
-      connected = false;
-    }
-
-    if (!mounted) return;
-
-    // ==========================================================
-    // CREATE SESSION DEVICE
-    // ==========================================================
-
-    final sessionDevice = DeviceModel(
-      id: device.id,
-      name: device.name,
-      connected: connected,
-      battery: device.battery,
-      signal: connected
-          ? device.signal
-          : "Not available",
-      lastSeen: connected
-          ? "Just now"
-          : device.lastSeen,
-      imagePath: device.imagePath,
-      rssi: device.rssi,
-      bleId: device.bleId,
-      geoLinkerId: device.geoLinkerId,
-      location: device.location,
-    );
-
-    // ==========================================================
-    // UPDATE DASHBOARD
-    // ==========================================================
-
-    setState(() {
-      final index = devices.indexWhere(
-        (d) => d.id == device.id,
-      );
-
-      if (index != -1) {
-        devices[index] = sessionDevice;
-      }
-    });
-
-    // ==========================================================
-    // SUCCESS
-    // ==========================================================
-
-    if (connected) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'SmartFinder connected successfully!',
+            'Connecting to SmartFinder...',
           ),
           duration: Duration(seconds: 2),
         ),
       );
-    }
 
-    // ==========================================================
-    // FAILURE
-    // ==========================================================
+      bool connected = false;
+      BluetoothDevice? bluetoothDevice;
 
-    if (!connected) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Unable to connect. SmartFinder may be out of range.',
-          ),
-          duration: Duration(seconds: 3),
-        ),
+      try {
+        bluetoothDevice =
+            BluetoothDevice.fromId(bleId);
+
+        connected =
+            await _bleService.connectToDevice(
+          bluetoothDevice,
+        );
+
+        if (connected) {
+          _activeBluetoothDevice =
+              bluetoothDevice;
+
+          debugPrint(
+            'ACTIVE BLE DEVICE SAVED: ${bluetoothDevice.remoteId}',
+          );
+        }
+      } catch (e) {
+        debugPrint(
+          'Error connecting to saved SmartFinder: $e',
+        );
+
+        connected = false;
+      }
+
+      if (!mounted) return;
+
+      // ========================================================
+      // CREATE SESSION DEVICE
+      // ========================================================
+
+      final sessionDevice = DeviceModel(
+        id: device.id,
+        name: device.name,
+        connected: connected,
+        battery: device.battery,
+        signal: connected
+            ? device.signal
+            : "Not available",
+        lastSeen: connected
+            ? "Just now"
+            : device.lastSeen,
+        imagePath: device.imagePath,
+        rssi: device.rssi,
+        bleId: device.bleId,
+        geoLinkerId: device.geoLinkerId,
+        location: device.location,
       );
+
+      // ========================================================
+      // UPDATE DASHBOARD
+      // ========================================================
+
+      setState(() {
+        final index = devices.indexWhere(
+          (d) => d.id == device.id,
+        );
+
+        if (index != -1) {
+          devices[index] = sessionDevice;
+        }
+      });
+
+      // ========================================================
+      // SUCCESS / FAILURE FEEDBACK
+      // ========================================================
+
+      if (connected) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'SmartFinder connected successfully!',
+            ),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Unable to connect. SmartFinder may be out of range.',
+            ),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+
+      targetDevice = sessionDevice;
     }
 
     // ==========================================================
-    // OPEN OVERVIEW
+    // OPEN OVERVIEW (even if user chose Cancel)
     // ==========================================================
 
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => DeviceOverviewScreen(
-          device: sessionDevice,
-          onDelete: () {
-            _deleteDevice(device.id);
-          },
-          onRename: (newName) {
-            _renameDevice(
-              device.id,
-              newName,
-            );
-          },
-        ),
-      ),
-    );
+    await _openDeviceOverview(targetDevice);
 
     // IMPORTANT:
     //
@@ -517,7 +515,6 @@ class _HomeScreenState extends State<HomeScreen>
     // The BLE connection must remain active while
     // the app is open.
   }
-
   // ============================================================
   // DELETE DEVICE
   // ============================================================
