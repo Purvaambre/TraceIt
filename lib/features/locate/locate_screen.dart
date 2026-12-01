@@ -20,6 +20,8 @@ const Color _blue = Color(0xFF2563EB);
 const Color _lightBlue = Color(0xFFEAF2FF);
 const Color _textDark = Color(0xFF17233B);
 const Color _textGrey = Color(0xFF667085);
+const String cartoApiKey =
+    String.fromEnvironment('CARTO_API_KEY');
 
 class LocateScreen extends StatefulWidget {
   final DeviceModel device;
@@ -37,6 +39,7 @@ class _LocateScreenState extends State<LocateScreen> {
   Timer? _trackingTimer;
   bool isSimulatingUser = false;
   LatLng? simulatedUserLocation;
+  LatLng? simulatedObjectLocation;
   int _simulationIndex = 0;
 
 
@@ -76,14 +79,14 @@ class _LocateScreenState extends State<LocateScreen> {
 
 
   LatLng? get objectLocation {
+    if (simulatedObjectLocation != null) {
+      return simulatedObjectLocation;
+    }
+
     final location =
         liveObjectLocation ?? widget.device.location;
 
-
-    if (location == null) {
-      return null;
-    }
-
+    if (location == null) return null;
 
     return LatLng(
       location.latitude,
@@ -471,9 +474,10 @@ class _LocateScreenState extends State<LocateScreen> {
   Future<void> _simulateUserMoving() async {
     final object = objectLocation;
 
-
-    if (object == null) return;
-
+    if (object == null) {
+      debugPrint('Simulation: Object location unavailable');
+      return;
+    }
 
     final start = currentPosition != null
         ? LatLng(
@@ -482,74 +486,73 @@ class _LocateScreenState extends State<LocateScreen> {
           )
         : const LatLng(19.1000, 72.9000);
 
+    try {
+      final result = await _routingService.getRoute(
+        start: start,
+        destination: object,
+      );
 
-    final result = await _routingService.getRoute(
-      start: start,
-      destination: object,
-    );
+      if (!mounted) return;
 
+      if (result.points.isEmpty) {
+        debugPrint('Simulation: OSRM returned no route');
+        return;
+      }
 
-    if (result.points.isEmpty) return;
+      // OSRM gives user -> object.
+      // Reverse it to simulate object -> user.
+      final movementPoints = result.points.reversed.toList();
 
+      _simulationIndex = 0;
 
-    _simulationIndex = 0;
+      setState(() {
+        isSimulatingUser = true;
+        simulatedObjectLocation = movementPoints.first;
+        routePoints = movementPoints;
+        routeDistanceKm = result.distanceKm;
+        routeDurationMinutes = result.durationMinutes;
+      });
 
+      _trackingTimer?.cancel();
 
-    setState(() {
-      isSimulatingUser = true;
-      simulatedUserLocation = result.points.first;
-      routePoints = result.points;
-      routeDistanceKm = result.distanceKm;
-      routeDurationMinutes = result.durationMinutes;
-    });
+      _trackingTimer = Timer.periodic(
+        const Duration(seconds: 3),
+        (timer) {
+          if (!mounted) {
+            timer.cancel();
+            return;
+          }
 
+          if (_simulationIndex >= movementPoints.length - 1) {
+            timer.cancel();
+            setState(() {
+              isSimulatingUser = false;
+            });
+            return;
+          }
 
-    _trackingTimer?.cancel();
-
-
-    _trackingTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (timer) async {
-        if (_simulationIndex >= result.points.length - 1) {
-          timer.cancel();
-
-
-          if (!mounted) return;
-
+          _simulationIndex++;
+          final newPosition = movementPoints[_simulationIndex];
 
           setState(() {
-            isSimulatingUser = false;
-            simulatedUserLocation = object;
-            routePoints = [object];
-            routeDistanceKm = 0;
-            routeDurationMinutes = 0;
+            simulatedObjectLocation = newPosition;
+            routePoints = movementPoints.sublist(
+              _simulationIndex,
+            );
           });
+        },
+      );
+    } catch (e) {
+      debugPrint('Simulation error: $e');
+    }
+  }
 
-
-          return;
-        }
-
-
-        _simulationIndex += 1;
-
-
-        final newPosition =
-            result.points[_simulationIndex];
-
-
-        final remainingPoints =
-            result.points.sublist(_simulationIndex);
-
-
-        if (!mounted) return;
-
-
-        setState(() {
-          simulatedUserLocation = newPosition;
-          routePoints = remainingPoints;
-        });
-      },
-    );
+  void _stopSimulation() {
+    _trackingTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      isSimulatingUser = false;
+    });
   }
 
   String get locationMode {
@@ -835,17 +838,17 @@ class _LocateScreenState extends State<LocateScreen> {
                   height: Responsive.h(context, 0.06),
                   child: OutlinedButton.icon(
                     onPressed: isSimulatingUser
-                        ? null
+                        ? _stopSimulation
                         : _simulateUserMoving,
                     icon: Icon(
                       isSimulatingUser
-                          ? Icons.directions_car_rounded
+                          ? Icons.stop_rounded
                           : Icons.play_arrow_rounded,
                     ),
                     label: Text(
                       isSimulatingUser
-                          ? "You are moving..."
-                          : "Simulate You Moving",
+                          ? "Stop Simulation"
+                          : "Simulate Object Moving",
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _blue,
@@ -1169,7 +1172,8 @@ class _LocateScreenState extends State<LocateScreen> {
             children: [
               TileLayer(
                 urlTemplate:
-                    'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+                    'https://{s}.basemaps.cartocdn.com/light_all/'
+                    '{z}/{x}/{y}{r}.png?key=$cartoApiKey',
                 subdomains: const ['a', 'b', 'c', 'd'],
                 userAgentPackageName: 'com.example.traceit',
               ),

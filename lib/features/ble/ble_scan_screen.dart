@@ -487,26 +487,32 @@ class _BleScanScreenState extends State<BleScanScreen> {
                           // NO FIND COMMAND
                           //
                           // FAKE DEVICE:
-                          // NO ACTION
+                          // RETURN SELECTED DEVICE
                           //
                           // ASSIGNED:
                           // NO ACTION
                           // --------------------------------------
 
-                          onTap:
-                              isAssigned ||
-                                      isFakeDevice ||
-                                      bluetoothDevice ==
-                                          null
-                                  ? null
-                                  : () async {
-                                      await _connectToSmartFinder(
-                                        bluetoothDevice!,
-                                        deviceName,
-                                        bleId,
-                                        rssi,
-                                      );
-                                    },
+                          onTap: isAssigned
+                              ? null
+                              : isFakeDevice
+                                  ? () {
+                                      Navigator.pop(context, {
+                                        'name': deviceName,
+                                        'id': bleId,
+                                        'rssi': rssi,
+                                      });
+                                    }
+                                  : bluetoothDevice == null
+                                      ? null
+                                      : () async {
+                                          await _connectToSmartFinder(
+                                            bluetoothDevice!,
+                                            deviceName,
+                                            bleId,
+                                            rssi,
+                                          );
+                                        },
 
                           child: Container(
                             padding:

@@ -61,30 +61,40 @@ class _DeviceOverviewScreenState
   }
 
   Future<void> _setupConnectionListener() async {
-    final bleId = widget.device.bleId;
+    final bleId = widget.device.bleId?.trim();
 
-    // No saved BLE ID
+    const fakeBleIds = {
+      'CHARM_TEST',
+      'FAKE_CHARM_002',
+    };
+
+    // Demo charms are simulated as connected.
+    if (bleId != null && fakeBleIds.contains(bleId)) {
+      if (!mounted) return;
+      setState(() {
+        _isConnected = true;
+      });
+      return;
+    }
+
+    // Real devices retain actual BLE connection checks.
     if (bleId == null || bleId.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _isConnected = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _isConnected = false;
+      });
       return;
     }
 
     try {
-      // Recreate the BLE device from the saved ID.
       final device = BluetoothDevice.fromId(bleId);
 
-      // Check the current connection state immediately.
       if (mounted) {
         setState(() {
           _isConnected = device.isConnected;
         });
       }
 
-      // Listen for future connection/disconnection changes.
       _connectionSubscription =
           device.connectionState.listen((state) {
         if (!mounted) return;
@@ -94,12 +104,12 @@ class _DeviceOverviewScreenState
               state == BluetoothConnectionState.connected;
         });
       });
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isConnected = false;
-        });
-      }
+    } catch (e) {
+      debugPrint('BLE connection listener error: $e');
+      if (!mounted) return;
+      setState(() {
+        _isConnected = false;
+      });
     }
   }
 
